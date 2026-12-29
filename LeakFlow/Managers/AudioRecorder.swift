@@ -91,12 +91,31 @@ final class AudioRecorder: AudioRecording {
             throw AudioRecorderError.converterError
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
+        try Self.start(audioEngine, listeningTo: inputNode, format: inputFormat) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.convertAndAppend(buffer: buffer, converter: converter, targetFormat: targetFormat)
         }
+    }
 
-        try audioEngine.start()
+    /// Put a tap on the mic (the hook that hands me the sound), then start the engine.
+    ///
+    /// If the engine won't start, the tap has to come back off. A mic only takes
+    /// one at a time, and macOS closes the whole app if I add a second. I used to
+    /// leave it on, so one failed start meant the next press of the key crashed.
+    static func start(
+        _ engine: AVAudioEngine,
+        listeningTo node: AVAudioNode,
+        format: AVAudioFormat,
+        onSound: @escaping AVAudioNodeTapBlock
+    ) throws {
+        node.installTap(onBus: 0, bufferSize: 4096, format: format, block: onSound)
+
+        do {
+            try engine.start()
+        } catch {
+            node.removeTap(onBus: 0)
+            throw error
+        }
     }
 
     /// Pick the recording back up after macOS stopped the engine underneath it.
